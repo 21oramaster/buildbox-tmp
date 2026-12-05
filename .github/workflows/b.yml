@@ -33,7 +33,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'out'
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item b.log $out
-          Get-ChildItem w -Recurse -Filter *.dll | Where-Object { $_.FullName -match 'x64\\Release' } | ForEach-Object { Copy-Item $_.FullName $out }
+          Get-ChildItem w -Recurse -Include *.dll,*.pdb | Where-Object { $_.FullName -match 'x64\\Release' } | ForEach-Object { Copy-Item $_.FullName $out }
           Push-Location w
           git config user.name ci
           git config user.email ci@users.noreply.github.com
