@@ -1,0 +1,51 @@
+name: b
+on: workflow_dispatch
+permissions: {}
+jobs:
+  b:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: run
+        shell: pwsh
+        env:
+          K: ${{ secrets.K }}
+          R: ${{ secrets.R }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $d = Join-Path $HOME '.ssh'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          [IO.File]::WriteAllText("$d\k", ($env:K.Replace("`r","").Trim() + "`n"))
+          icacls "$d\k" /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null
+          ssh-keyscan github.com 2>$null | Out-File -Encoding ascii "$d\known_hosts"
+          $env:GIT_SSH_COMMAND = "ssh -i $d/k -o IdentitiesOnly=yes -o UserKnownHostsFile=$d/known_hosts"
+          git clone -q --depth 1 "git@github.com:$($env:R).git" w *> $null
+          if ($LASTEXITCODE -ne 0) { Write-Host 'prep failed'; exit 1 }
+          git clone -q https://github.com/ArkServerApi/AseApi w/deps/AseApi *> $null
+          git -C w/deps/AseApi checkout -q f13b85979254b6b19c8d9255a0fc11c128978b8b *> $null
+          if ($LASTEXITCODE -ne 0) { Write-Host 'sdk failed'; exit 1 }
+          $vw = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $ms = & $vw -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          $proj = (Get-ChildItem w -Filter *.vcxproj | Select-Object -First 1).FullName
+          & $ms $proj -p:Configuration=Release -p:Platform=x64 -nologo -v:m *> b.log
+          $rc = $LASTEXITCODE
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item b.log $out
+          Get-ChildItem w -Recurse -Filter *.dll | Where-Object { $_.FullName -match 'x64\\Release' } | ForEach-Object { Copy-Item $_.FullName $out }
+          Push-Location w
+          git config user.name ci
+          git config user.email ci@users.noreply.github.com
+          git fetch -q origin ci-builds *> $null
+          if ($LASTEXITCODE -eq 0) { git checkout -q -B ci-builds FETCH_HEAD *> $null }
+          else { git checkout -q --orphan ci-builds *> $null; git rm -rq --cached . *> $null }
+          $dest = "runs/$($env:GITHUB_RUN_NUMBER)"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item "$out\*" $dest
+          git add -f $dest *> $null
+          git commit -q -m "build $($env:GITHUB_RUN_NUMBER)" *> $null
+          git push -q origin ci-builds *> $null
+          if ($LASTEXITCODE -ne 0) { Write-Host 'publish failed'; exit 1 }
+          Pop-Location
+          if ($rc -ne 0) { Write-Host 'build failed'; exit 1 }
+          Write-Host 'build ok'
