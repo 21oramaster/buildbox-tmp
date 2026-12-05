@@ -14,13 +14,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $d = Join-Path $HOME '.ssh'
+          $df = $d -replace '\\','/'
           New-Item -ItemType Directory -Force $d | Out-Null
           [IO.File]::WriteAllText("$d\k", ($env:K.Replace("`r","").Trim() + "`n"))
           icacls "$d\k" /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null
           ssh-keyscan github.com 2>$null | Out-File -Encoding ascii "$d\known_hosts"
-          $env:GIT_SSH_COMMAND = "ssh -i $d/k -o IdentitiesOnly=yes -o UserKnownHostsFile=$d/known_hosts"
-          git clone -q --depth 1 "git@github.com:$($env:R).git" w *> $null
-          if ($LASTEXITCODE -ne 0) { Write-Host 'prep failed'; exit 1 }
+          $env:GIT_SSH_COMMAND = "ssh -i $df/k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$df/known_hosts"
+          $e = git clone -q --depth 1 "git@github.com:$($env:R).git" w 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { Write-Host 'prep failed'; ($e -split "`n" | Select-String -Pattern 'denied|Could not|fatal:|Host key|invalid|Permission|not found' | Select-Object -First 3) | ForEach-Object { Write-Host ($_.Line -replace '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git','<repo>') }; exit 1 }
           git clone -q https://github.com/ArkServerApi/AseApi w/deps/AseApi *> $null
           git -C w/deps/AseApi checkout -q f13b85979254b6b19c8d9255a0fc11c128978b8b *> $null
           if ($LASTEXITCODE -ne 0) { Write-Host 'sdk failed'; exit 1 }
